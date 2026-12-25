@@ -5,7 +5,7 @@
 - The existing car/chassis placeholder is unchanged. No car-model generation, replacement, or Phase 1 visual work was performed.
 - The existing raycast chassis was retained and improved rather than replaced. The controller now has four independent suspension/contact rays, spring/damper state, anti-roll load transfer, a combined longitudinal/lateral grip curve, weight transfer, drivetrain choices, automatic/manual gears, engine braking, aerodynamic drag/downforce, surface multipliers, assists, and a fixed-step accumulator.
 - `src/shared/Tuning.luau` is the single vehicle tuning-values file. `src/shared/Handling.luau` contains behaviour and pure maths, not another tuning file.
-- `src/client/InputActions.luau` adapts keyboard, gamepad, and touch to Roblox's Input Action System. `src/client/DebugOverlay.luau` shows wheel load/combined slip, RPM, gear, and the handling settings. `default.project.json` sets `Workspace.PlayerScriptsUseInputActionSystem` to `Enabled`; this is an IAS opt-in, not Server Authority.
+- `src/client/InputActions.luau` adapts keyboard, gamepad, and touch to Roblox's Input Action System. Its scriptable touch axes are cleared when the adapter is reinitialized so a missed release cannot leave a stale steer or pedal applied on a restart. `src/client/DebugOverlay.luau` shows wheel load/combined slip, RPM, gear, and the handling settings. `default.project.json` sets `Workspace.PlayerScriptsUseInputActionSystem` to `Enabled`; this is an IAS opt-in, not Server Authority.
 - The separate place is **`phase2/afterlight.rbxl`**. The root places and Phase 1 artifact were not overwritten.
 
 ## Network model decision
@@ -93,11 +93,11 @@ All four assists start **on**: `abs=true`, `tc=true`, `stability=true`, `steerin
 
 ## Validation performed
 
-- All **11** tests in `tests/*.luau` exited `0` against the new packaged place in `phase2/`.
+- All **12** tests in `tests/*.luau` exited `0` against the new packaged place in `phase2/`. The new `tests/input.luau` checks that reinitializing the adapter clears stale touch steering/throttle/brake state and still accepts new input.
 - The new `tests/phase2.luau` executes the real handling maths and `Drive.update` with a deterministic mock planar physics world. It checks the slip curve/shared grip limit, load transfer, surfaces, drivetrain/assist defaults, 20–240 render-FPS accumulator consistency, straight-line settling, braking, countersteer, and a one-sided kerb impact.
 - `tools/check_world.luau` passed: 184 asphalt slabs and the expected world/lighting content.
 - All 22 source Luau files compile. Place readback found 4,223 workspace parts, 184 road slabs, 22 scripts, and four lighting children.
-- New place: `phase2/afterlight.rbxl`, 145,913 bytes, SHA-256 `75f7dd8bcda2c45693fb632206346a660d17a6c19ac7cce90955127a606aaa82`.
+- New place: `phase2/afterlight.rbxl`, 146,091 bytes, SHA-256 `2257ccfb1a9bca1aaaa773c7388042da5b262b36cc0f68973c2cc77b447bcf64`.
 - Existing root place SHA-256 remains `4b78e603a308c1e874e2e4e2d7203280083d8e6b058c84fecbfc40e8e1381de7`; the Phase 1 artifact was not modified.
 
 ## Not tested / limitations

@@ -134,6 +134,13 @@ function InputActions.new(player)
 		end
 	end
 
+	-- Input contexts and their scriptable bindings survive a client restart. Clear
+	-- only the HUD-owned axes here so a missed release cannot leave a stale steer or
+	-- pedal applied when the driving context is created again.
+	for _, name in ipairs({'gas', 'brake', 'steer'}) do
+		api:setTouch(name, 0)
+	end
+
 	function api:read()
 		local gas = math.max(math.clamp(number(throttle), 0, 1),
 			math.clamp(number(touchThrottle), 0, 1), boolean(throttleKey) and 1 or 0)
