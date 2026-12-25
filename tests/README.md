@@ -1,3 +1,11 @@
-# Tests required
+# Luau tests
 
-No Luau test source was uploaded. Restore the real `tests/**/*.luau` files before running the project’s engine test suite. The offline Python validators in `tools/` are not substitutes for Roblox engine tests.
+Build the place first, then run the tests individually from the repository root:
+
+```sh
+for test in tests/*.luau; do
+    lune run "$test"
+done
+```
+
+`tools/check_world.luau` additionally checks the baked world in the built place.

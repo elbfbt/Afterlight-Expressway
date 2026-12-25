@@ -6,8 +6,8 @@ __pycache__/
 *.log
 .DS_Store
 *.rbxl
+!/Afterlight-Expressway.rbxl
 afterlight.rbxl
-Afterlight-Expressway.rbxl
 baked/*
 !baked/.gitkeep
 !baked/README.md

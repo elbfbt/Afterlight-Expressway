@@ -1,3 +1,7 @@
-# Luau source required
+# Luau source
 
-The uploaded subset did not include the actual `src/**/*.luau` files. The `shared/`, `server/`, and `client/` folders are placeholders for the Rojo mapping in `default.project.json`; they are not implemented gameplay. Restore the real source before building or testing the place.
+The source is present in `client/`, `server/`, and `shared/`.
+
+- Server entry: `src/server/Main.server.luau`
+- Client entry: `src/client/Main.client.luau`
+- `default.project.json` maps these folders to their Roblox services.
