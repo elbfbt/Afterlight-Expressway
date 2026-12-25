@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.arena/
+.cache/
+*.log
+.DS_Store
+*.rbxl
+afterlight.rbxl
+Afterlight-Expressway.rbxl
+baked/*
+!baked/.gitkeep
+!baked/README.md

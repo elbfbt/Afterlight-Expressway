@@ -1,0 +1,40 @@
+{
+  "name": "Afterlight Expressway",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "Gravity": 35.04,
+        "StreamingEnabled": false
+      }
+    },
+    "ReplicatedStorage": {
+      "Afterlight": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Afterlight": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Afterlight": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Technology": "Future",
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.35,
+        "EnvironmentDiffuseScale": 0.8,
+        "EnvironmentSpecularScale": 0.9
+      }
+    }
+  }
+}
