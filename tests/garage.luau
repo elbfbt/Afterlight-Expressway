@@ -8,7 +8,17 @@ local place = r.deserializePlace(fs.readFile('afterlight.rbxl'))
 local node = place:GetService('ReplicatedStorage').Afterlight.Assets
 local Assets = luau.load(node.Source, { debugName = 'Assets' })()
 
-local H = luau.load(fs.readFile('src/shared/Handling.luau'), { debugName = 'Handling' })()
+local Tuning = luau.load(fs.readFile('src/shared/Tuning.luau'), { debugName = 'Tuning' })()
+local H = luau.load(fs.readFile('src/shared/Handling.luau'), {
+	debugName = 'Handling',
+	environment = {
+		script = { Parent = { Tuning = Tuning } },
+		require = function(module)
+			assert(module == Tuning)
+			return Tuning
+		end,
+	},
+})()
 
 local function terminal(prof)
 	local v = 0

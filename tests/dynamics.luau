@@ -1,7 +1,14 @@
 -- Longitudinal and vertical model checks against the shipped constants.
 -- A one-dimensional model, not a Roblox solver: it catches wrong constants, not feel.
 local fs=require('@lune/fs');local luau=require('@lune/luau')
-local H=luau.load(fs.readFile('src/shared/Handling.luau'),{debugName='Handling'})()
+local Tuning=luau.load(fs.readFile('src/shared/Tuning.luau'),{debugName='Tuning'})()
+local H=luau.load(fs.readFile('src/shared/Handling.luau'),{
+    debugName='Handling',
+    environment={script={Parent={Tuning=Tuning}},require=function(module)
+        assert(module==Tuning)
+        return Tuning
+    end},
+})()
 local Road=luau.load(fs.readFile('src/shared/Road.luau'),{debugName='Road'})()
 local REST,RAD,STROKE=1.17,1.27,1.19
 local FULL=REST+RAD

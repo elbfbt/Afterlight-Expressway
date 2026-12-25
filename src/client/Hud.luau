@@ -1,5 +1,9 @@
 local UIS=game:GetService('UserInputService')
 local GuiService=game:GetService('GuiService')
+-- The offline HUD mock does not provide Roblox's Input Action System. Keep that
+-- mock path, but use IAS in the game whenever the current engine supports it.
+local InputActions=nil
+pcall(function() InputActions=require(script.Parent.InputActions) end)
 local Hud={}
 local c={dark=Color3.fromRGB(11,20,29),ink=Color3.fromRGB(240,246,248),soft=Color3.fromRGB(176,198,208),
     mint=Color3.fromRGB(112,236,206),teal=Color3.fromRGB(64,196,214),red=Color3.fromRGB(255,132,108),
@@ -26,6 +30,11 @@ end
 local function U(x,y) return UDim2.fromOffset(x,y) end
 local touch=UIS.TouchEnabled
 function Hud.new(player,command)
+    local actions=nil
+    if InputActions then
+        local ok,result=pcall(InputActions.new,player)
+        if ok then actions=result else warn('Afterlight: Input Action System unavailable; using the legacy input fallback') end
+    end
     local sg=Instance.new('ScreenGui');sg.Name='Afterlight Instruments';sg.ResetOnSpawn=false;sg.DisplayOrder=50
     sg.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
     -- Roblox's own topbar sits above the screen. With the inset respected every control
@@ -120,7 +129,7 @@ function Hud.new(player,command)
         rankName=rankName,rankFill=rankFill,nextName=nextName,speedNote=speedNote,notice=notice,note=note,banner=banner,bannerText=bannerText,
         panel=panel,menu=menu,scale=scale,expires=0,camera='chase',
         motion=true,touches={},p=player,gas=0,brake=0,steer=0,tumble=0,night=false,lineLevel=0,
-        garage=garage,onCar=nil}
+        garage=garage,onCar=nil,actions=actions,input=nil}
     local function swap()
         h.camera=if h.camera=='chase' then 'hood' else 'chase'
         camera.Text=if h.camera=='chase' then 'Hood' else 'Chase'
@@ -148,25 +157,43 @@ function Hud.new(player,command)
         local brake=button(root,'BRAKE',U(92,92),UDim2.new(1,-10-108-8-92,1,-(bottomPad+92)),c.ash);brake.AutoButtonColor=false;brake.Active=true
         local gas=button(root,'THROTTLE',U(108,108),UDim2.new(1,-10-108,1,-(bottomPad+108)),Color3.fromRGB(34,86,88));gas.AutoButtonColor=false;gas.Active=true
         local function steer(input)
-            local ratio=(input.Position.X-pad.AbsolutePosition.X)/math.max(1,pad.AbsoluteSize.X)
-            h.steer=math.clamp((ratio-.5)*2.45,-1,1)
-        end
-        local function bind(widget,key,update)
-            widget.InputBegan:Connect(function(input)
-                if input.UserInputType~=Enum.UserInputType.Touch then return end
-                h.touches[key]=input;h[key]=1;if update then update(input) end
-            end)
-        end
+        local ratio=(input.Position.X-pad.AbsolutePosition.X)/math.max(1,pad.AbsoluteSize.X)
+        h.steer=math.clamp((ratio-.5)*2.45,-1,1)
+        if actions then actions:setTouch('steer',h.steer) end
+    end
+    local function bind(widget,key,update)
+        widget.InputBegan:Connect(function(input)
+            if input.UserInputType~=Enum.UserInputType.Touch then return end
+            h.touches[key]=input;h[key]=1;if actions then actions:setTouch(key,1) end;if update then update(input) end
+        end)
+    end
         bind(pad,'steer',steer);bind(brake,'brake');bind(gas,'gas')
         UIS.InputChanged:Connect(function(input) if h.touches.steer==input then steer(input) end end)
         UIS.InputEnded:Connect(function(input)
-            for key,value in pairs(h.touches) do if value==input then h.touches[key]=nil;h[key]=0 end end
+            for key,value in pairs(h.touches) do
+                if value==input then
+                    h.touches[key]=nil;h[key]=0
+                    if actions then actions:setTouch(key,0) end
+                end
+            end
         end)
     end
-    UIS.WindowFocusReleased:Connect(function() h.touches={};h.gas,h.brake,h.steer=0,0,0 end)
+    UIS.WindowFocusReleased:Connect(function()
+        h.touches={};h.gas,h.brake,h.steer=0,0,0
+        if actions then
+            actions:setTouch('gas',0);actions:setTouch('brake',0);actions:setTouch('steer',0)
+        end
+    end)
     return h
 end
 function Hud.read(h)
+    if h.actions and not h.actions.failed then
+        local input=h.actions:read()
+        h.input=input
+        return input.gas,input.brake,input.steer
+    end
+    -- Offline/mock fallback; the game normally takes the IAS branch above.
+    h.input=nil
     local function key(a,b) return (UIS:IsKeyDown(a) or UIS:IsKeyDown(b)) and 1 or 0 end
     local ch=key(Enum.KeyCode.D,Enum.KeyCode.Right)-key(Enum.KeyCode.A,Enum.KeyCode.Left)
     local g,b=h.gas,h.brake

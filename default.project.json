@@ -6,6 +6,7 @@
       "$className": "Workspace",
       "$properties": {
         "Gravity": 35.04,
+        "PlayerScriptsUseInputActionSystem": "Enabled",
         "StreamingEnabled": false
       }
     },

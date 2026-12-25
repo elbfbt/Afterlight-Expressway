@@ -11,23 +11,34 @@ do
     local Assets=require(S.Assets)
     local folder=Instance.new('Folder');folder.Name='CarTemplates';folder.Parent=S
     local function merge(name,ids)
-        local out=Instance.new('Model');out.Name=name
+        local out=Instance.new('Model');out.Name=name;out.Parent=folder
         for _,entry in ipairs(ids) do
             local part=Uploaded.model(entry[2],entry[1])
             if part then
+                -- Keep the complete imported Model intact. Reparenting only BaseParts
+                -- loses nested transforms and destroys SurfaceAppearance children.
+                local transforms={}
                 for _,d in ipairs(part:GetDescendants()) do
-                    if d:IsA('BasePart') then d.Parent=out end
+                    if d:IsA('BasePart') then
+                        table.insert(transforms,{part=d,cframe=d.CFrame})
+                    end
                 end
-                part:Destroy()
+                part.Parent=out
+                for _,transform in ipairs(transforms) do
+                    transform.part.CFrame=transform.cframe
+                end
+            else
+                warn('Afterlight FALLBACK: '..name..' '..entry[1]..' asset '..entry[2]..' did not load; the template is incomplete and may use the Part-built car')
             end
         end
-        out.Parent=folder
         return out
     end
     for _,name in ipairs(Assets.CarOrder) do
         local body,glass,wheels=Assets.carParts(name)
         if body and glass and wheels then
             merge(name,{{'Body',body[1]},{'Glass',glass[1]},{'Wheel',wheels[1]}})
+        else
+            warn('Afterlight FALLBACK: '..name..' is missing one or more mesh asset IDs; the Part-built car will be used')
         end
     end
 end
@@ -54,6 +65,8 @@ local function publish(p,q)
     p:SetAttribute('Checkpoints',math.min(r.next-1,checkpoints));p:SetAttribute('StartedAt',r.started)
     p:SetAttribute('Best',r.best);p:SetAttribute('LastTime',r.elapsed)
     p:SetAttribute('Penalty',r.penalty);p:SetAttribute('RunNote',r.reason)
+    -- Reward state is owned here, never read back from a client-writable attribute.
+    p:SetAttribute('Points',q.points or 0);p:SetAttribute('Combo',q.combo or 1)
 end
 local function stopPhysics(q)
     local core=q.core
@@ -84,7 +97,7 @@ local function add(p)
         return
     end
     print(string.format('Afterlight: chassis %s ready for %s',m.Name,p.Name))
-    local q={model=m,core=b,run=Sprint.new(0,0),lastCmd=-math.huge,gap={},lastNear=-100}
+    local q={model=m,core=b,run=Sprint.new(0,0),lastCmd=-math.huge,gap={},lastNear=-100,points=0,combo=1}
     p:SetAttribute('Points',0);p:SetAttribute('Combo',1)
     sessions[p]=q
     newrun(p,q,'free')
@@ -146,15 +159,17 @@ Run.Heartbeat:Connect(function(dt)
             Traffic.step(q.traffic,.05,onRoad and s or nil,onRoad and x or nil,along)
             -- near misses: the closing speed past a car is the reward
             if not core.Anchored then
-                local combo=p:GetAttribute('Combo') or 1
-                if now-q.lastNear>6.5 and combo>1 then combo=1;p:SetAttribute('Combo',1) end
+                local combo=q.combo or 1
+                if now-q.lastNear>6.5 and combo>1 then combo=1;q.combo=1;p:SetAttribute('Combo',1) end
                 for _,b in ipairs(q.traffic) do
                     local ahead=Road.delta(b.s,s)
                     local previous=q.gap[b.id]
                     if previous and previous<0 and ahead>=0 and math.abs(x-b.x)<6.6 and math.abs(along-b.v)>13 then
                         combo=math.min(8,combo+1)
+                        q.combo=combo
+                        q.points=(q.points or 0)+5*combo
                         p:SetAttribute('Combo',combo)
-                        p:SetAttribute('Points',(p:GetAttribute('Points') or 0)+5*combo)
+                        p:SetAttribute('Points',q.points)
                         q.lastNear=now
                         event:FireClient(p,'nearmiss',combo)
                     end
@@ -180,12 +195,15 @@ Run.Heartbeat:Connect(function(dt)
                                 local closing=math.abs(along-b.v)
                                 q.lastBump=now
                                 if q.run.mode=='sprint' then q.run.penalty+=2.0;publish(p,q) end
-                                p:SetAttribute('Combo',1)
+                                q.combo=1;p:SetAttribute('Combo',1)
                                 event:FireClient(p,'bump',closing,if Road.delta(b.s,s)>0 then 'front' else 'rear')
                                 break
                             end
                         end
                     end
+                    -- now is workspace server time; step/onRoad were derived above from
+                    -- the server's Road.project/traffic state. No client lap time or reward
+                    -- value is accepted by this update.
                     if Sprint.update(q.run,now,step,onRoad) then
                         publish(p,q)
                         event:FireClient(p,if q.run.mode=='finish' then 'finish' else 'checkpoint')

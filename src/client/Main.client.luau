@@ -4,6 +4,7 @@ local S=Rep:WaitForChild('Afterlight');local Road=require(S.Road);local Frames=r
 local Hud=require(script.Parent:WaitForChild('Hud'));local Drive=require(script.Parent:WaitForChild('Drive'))
 local Audio=require(script.Parent:WaitForChild('Audio'));local Look=require(script.Parent:WaitForChild('Look'))
 local Camera=require(script.Parent:WaitForChild('Camera'))
+local DebugOverlay=require(script.Parent:WaitForChild('DebugOverlay'))
 local net=S:WaitForChild('Network');local command=net:WaitForChild('Command');local notice=net:WaitForChild('Notice');local feed=net:WaitForChild('Traffic')
 local player=Players.LocalPlayer
 -- Fail-safe view first: aim the camera down the road before anything else runs, so a
@@ -79,11 +80,15 @@ end
 -- car, so the uploaded car is only trusted once its parts report a successful fetch.
 local function meshLoads(model)
     local ok=true
-    pcall(function()
+    local called,err=pcall(function()
         ContentProvider:PreloadAsync(model:GetDescendants(),function(_,status)
             if status~=Enum.AssetFetchStatus.Success then ok=false end
         end)
     end)
+    if not called then
+        warn('Afterlight FALLBACK: mesh preload failed for '..model.Name..'; using the built model: '..tostring(err))
+        return false
+    end
     return ok
 end
 -- One clone of an uploaded car model, split so the wheels can spin and steer. A package
@@ -93,17 +98,24 @@ end
 local meshOk={}
 local function spawnCar(name)
     local tpl=templateOf(name)
-    if not tpl then return nil end
+    if not tpl then
+        warn('Afterlight FALLBACK: no uploaded template for '..name..'; trying the built traffic model')
+        return nil
+    end
     if meshOk[name]==nil then
         local probe=tpl:Clone()
         meshOk[name]=meshLoads(probe)
         probe:Destroy()
         if not meshOk[name] then
-            warn('Afterlight client: '..name..' mesh did not load; traffic uses the built model')
+            warn('Afterlight FALLBACK: '..name..' mesh did not load; traffic will use the built model')
         end
     end
     if not meshOk[name] then return nil end
-    return normalise(tpl:Clone(),name)
+    local rec,why=normalise(tpl:Clone(),name)
+    if not rec then
+        warn('Afterlight FALLBACK: uploaded template for '..name..' was unusable ('..tostring(why)..'); trying the built traffic model')
+    end
+    return rec
 end
 local function placeCar(rec,root)
     for _,d in ipairs(rec.body) do d.CFrame=root*rec.localCF[d] end
@@ -115,7 +127,7 @@ local garageList=Assets.CarOrder
 local carIndex=1
 local playerCar=nil
 local playerVisual,parts
-local h,d
+local h,d,debugOverlay
 local carSerial=0
 local function wearCar(name)
     carSerial+=1
@@ -140,11 +152,13 @@ local function wearCar(name)
                 print(string.format('Afterlight client: car %s on the uploaded mesh (%d body parts)',name,#rec.body))
             else
                 rec.model:Destroy()
-                warn('Afterlight client: the car mesh for '..name..' did not load; showing the built coupe')
+                warn('Afterlight FALLBACK: the car mesh for '..name..' did not load; showing the built coupe')
             end
         else
-            warn('Afterlight client: car template unusable ('..tostring(why)..'); showing the built coupe')
+            warn('Afterlight FALLBACK: car template unusable ('..tostring(why)..'); showing the built coupe')
         end
+    else
+        warn('Afterlight FALLBACK: no usable uploaded template for '..name..'; showing the built coupe')
     end
     local prof2=prof
     if playerCar and playerCar.body[1] then
@@ -180,6 +194,7 @@ local function stage(name,fn)
 end
 stage('drive',function() d=Drive.new(body,surfaces) end)
 stage('car',function() wearCar(garageList[1]) end)
+stage('debug',function() debugOverlay=DebugOverlay.new(player,function() return d end) end)
 h.onCar=function()
     carIndex=carIndex%#garageList+1
     stage('car',function() wearCar(garageList[carIndex]) end)
@@ -194,6 +209,7 @@ if standIn then
             local real=model and model:FindFirstChild('Chassis')
             if real then
                 body=real;standIn=false
+                if d then d.core=body;d.accumulator=0 end
                 Hud.banner(h,nil)
                 stage('car',function() wearCar(garageList[carIndex]) end)
                 print('Afterlight client: the real chassis arrived, view handed over')
@@ -254,6 +270,7 @@ local function modelAt(car)
         placeCar(rec,p)
         return {model=rec.model,rec=rec,props={tail={},signals={}},audio=nil,mesh=true,s=car.s,x=car.x,xSpeed=0,last=0,desired=car,seen=os.clock(),state=0}
     end
+    warn('Afterlight FALLBACK: uploaded traffic mesh unavailable; using the Part-built model for traffic '..car.id)
     local visual,cols=Models.visual(display,'Traffic '..car.id,p,Models.Paints[car.paint] or Models.Paints[1],car.kind)
     return {model=visual,props=cols,audio=nil,s=car.s,x=car.x,xSpeed=0,last=0,desired=car,seen=os.clock(),state=0}
 end
@@ -303,10 +320,24 @@ notice.OnClientEvent:Connect(function(kind,value,side)
         Audio.one(audio.gate,.64,1.16)
     end
 end)
+-- Prototype fallback: PreSimulation is frame-based. A production fixed-physics
+-- build should move this callback to BindToSimulation with UseFixedSimulation enabled.
 Run.PreSimulation:Connect(function(dt)
     local g,b,t=Hud.read(h)
+    if h.input then
+        local pressed=h.input.pressed
+        if d then
+            if pressed.shiftUp then Drive.shiftUp(d) end
+            if pressed.shiftDown then Drive.shiftDown(d) end
+            if pressed.abs then Drive.toggleAssist(d,'abs') end
+            if pressed.tc then Drive.toggleAssist(d,'tc') end
+            if pressed.stability then Drive.toggleAssist(d,'stability') end
+            if pressed.steering then Drive.toggleAssist(d,'steering') end
+        end
+        if pressed.debug and debugOverlay then debugOverlay:toggle() end
+    end
     if body.CFrame.UpVector.Y < .32 and not body.Anchored then b=1;g=0 end
-    Drive.update(d,math.min(dt,1/30),g,b,t)
+    if d then Drive.update(d,dt,g,b,t) end
 end)
 local function smooth(a,b,tau,dt) return a+(b-a)*(1-math.exp(-dt*tau)) end
 local function updateTraffic(dt,now)
@@ -420,6 +451,7 @@ local function viewFrame(rawDt)
         cam.FieldOfView=smooth(cam.FieldOfView,(if hood then 60 else 50)+ratio*7,6,dt)
     end
     updateTraffic(dt,workspace:GetServerTimeNow())
+    if debugOverlay then debugOverlay:update(d) end
     Hud.speedLines(h,clamp255((math.abs(d.v)-95)/130),dt)
     if frameDt>.05 then
         frameDt=0;Hud.update(h,d,Road,H,dt)

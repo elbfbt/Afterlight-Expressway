@@ -1,50 +1,124 @@
 --!strict
+-- Pure handling maths shared by the controller and offline tests. Vehicle setup
+-- lives in Tuning.luau; this module contains behaviour, not a second config file.
+local Tuning = require(script.Parent.Tuning)
 local H = {}
-H.REDLINE = 6800
-H.IDLE = 850
-H.RATIOS = {5.67,3.70,2.71,2.08,1.65,1.37,1.13}   -- seven speeds; top gear hits redline at about 245 km/h
-H.WHEEL_RADIUS = 1.27
-H.MAX_STEER = math.rad(31)
-H.SPRING = 100 -- per unit mass; carries the car at about 0.35 stud of sag, so it rides on
-                -- its springs instead of bottoming out and dragging the chassis on the road
-H.DAMP = 18
-H.MAX_CORNER_ACCEL = 105 -- force ceiling per corner, in studs/s^2 of sprung mass
-H.FRICTION = 1.11
-H.LAUNCH = 23.6
-H.BRAKE = 30
-H.AIR_DRAG = .000328
-H.ROLL_DRAG = .52
-function H.steering(input: number,speed: number)
-    return math.clamp(input,-1,1)*H.MAX_STEER/(1+(math.abs(speed)/58)^1.56)
+for key, value in pairs(Tuning) do
+	H[key] = value
 end
+
+function H.steering(input: number, speed: number)
+	return math.clamp(input, -1, 1) * H.MAX_STEER
+		/ (1 + (math.abs(speed) / H.STEER_SPEED_FALLOFF) ^ H.STEER_ANGLE_FALLOFF)
+end
+
+-- Both keyboard and touch pass through this response curve. High speed has a
+-- longer smoothing time and a smaller steering angle, without a separate input path.
+function H.steeringResponse(speed: number)
+	local speedRatio = math.abs(speed) / H.STEER_SPEED_FALLOFF
+	return math.max(H.STEER_RESPONSE_MIN,
+		H.STEER_RESPONSE / (1 + speedRatio ^ H.STEER_RESPONSE_EXPONENT))
+end
+
 function H.torque(rpm: number)
-    local r=math.max(0,rpm)/H.REDLINE
-    return math.clamp(.98 - 1.02*(r-.63)^2,.12,1) * math.clamp((1.06-r)*22,0,1)
+	local r = math.max(0, rpm) / H.REDLINE
+	return math.clamp(.98 - 1.02 * (r - .63) ^ 2, .12, 1) * math.clamp((1.06 - r) * 22, 0, 1)
 end
+
+function H.rpmForGear(gear: number, speed: number, gas: number)
+	local ratio = H.RATIOS[gear] or H.RATIOS[1]
+	local v = math.max(0, speed)
+	return math.clamp(v / H.WHEEL_RADIUS * 3.2 * ratio * 60 / (2 * math.pi) + gas * 170,
+		H.IDLE, H.REDLINE)
+end
+
 function H.gear(gear: number, speed: number, gas: number, brake: number)
-    local v=math.max(0,speed)
-    local c=H.RATIOS[gear]
-    local rpm=math.clamp(v/H.WHEEL_RADIUS*3.2*c*60/(2*math.pi)+gas*170,H.IDLE,H.REDLINE)
-    local upper=if gas>.55 then 6320 else 5100
-    local lower=if brake>.15 then 3000 elseif gas>.48 then 3140 else 2300
-    if gear<#H.RATIOS and rpm>=upper then return gear+1,rpm end
-    if gear>1 and rpm<lower then
-        local nextRPM=rpm*H.RATIOS[gear-1]/c
-        if nextRPM<upper-650 then return gear-1,rpm end
-    end
-    return gear,rpm
+	local rpm = H.rpmForGear(gear, speed, gas)
+	local upper = if gas > .55 then 6320 else 5100
+	local lower = if brake > .15 then 3000 elseif gas > .48 then 3140 else 2300
+	if gear < #H.RATIOS and rpm >= upper then return gear + 1, rpm end
+	if gear > 1 and rpm < lower then
+		local nextRPM = rpm * H.RATIOS[gear - 1] / H.RATIOS[gear]
+		if nextRPM < upper - 650 then return gear - 1, rpm end
+	end
+	return gear, rpm
 end
+
 function H.spring(compression: number, normalVelocity: number, quarterMass: number)
-    return math.clamp((H.SPRING*math.max(0,compression) - H.DAMP*normalVelocity)*quarterMass,0,quarterMass*H.MAX_CORNER_ACCEL)
+	return math.clamp((H.SPRING * math.max(0, compression) - H.DAMP * normalVelocity) * quarterMass,
+		0, quarterMass * H.MAX_CORNER_ACCEL)
 end
-function H.grip(longDemand: number,latDemand: number,normalLoad: number,mu: number)
-    local limit=math.max(0,normalLoad*mu)
-    if limit==0 then return 0,0,0 end
-    local demand=math.sqrt(longDemand^2+latDemand^2)
-    local use=demand/limit
-    if demand<=limit then return longDemand,latDemand,use end
-    -- Once the tyre saturates, a little post-peak falloff makes slides legible.
-    local cap=limit*(1-.12*math.clamp(use-1,0,1))
-    return longDemand*cap/demand,latDemand*cap/demand,use
+
+-- Normalized combined slip: linear rise, peak at one, gentle post-peak falloff.
+function H.slipCurve(slip: number)
+	local s = math.abs(slip)
+	if s <= H.SLIP_PEAK then return s / H.SLIP_PEAK end
+	local over = math.min((s - H.SLIP_PEAK) / math.max(.0001, H.SLIP_PEAK), 1)
+	return math.max(H.SLIP_MIN, 1 - H.SLIP_FALLOFF * over)
 end
+
+-- Longitudinal and lateral demands share one friction circle. The returned use
+-- value is also the debug slip value; it is not two independent grip budgets.
+function H.grip(longDemand: number, latDemand: number, normalLoad: number, mu: number)
+	local limit = math.max(0, normalLoad * mu)
+	local demand = math.sqrt(longDemand ^ 2 + latDemand ^ 2)
+	if limit == 0 or demand == 0 then return 0, 0, 0 end
+	local use = demand / limit
+	local force = limit * H.slipCurve(use)
+	local scale = force / demand
+	return longDemand * scale, latDemand * scale, use
+end
+
+-- Approximate sprung-mass load transfer. The suspension still resolves the actual
+-- contact forces; these bounded terms bias the front/rear and left/right loads.
+function H.weightTransfer(longAccel: number, latAccel: number, quarterMass: number, gravity: number)
+	gravity = gravity > 0 and gravity or 35.04
+	local longRatio = math.clamp((-longAccel / gravity) * (4 * H.CG_HEIGHT / H.WHEELBASE), -.65, .65)
+	local latRatio = math.clamp((latAccel / gravity) * (4 * H.CG_HEIGHT / H.TRACK), -.65, .65)
+	return longRatio * quarterMass * gravity * H.WEIGHT_TRANSFER_LONG,
+		latRatio * quarterMass * gravity * H.WEIGHT_TRANSFER_LAT
+end
+
+-- Positive bar force transfers load from the more compressed wheel to its partner.
+function H.antiRoll(leftCompression: number, rightCompression: number,
+	leftVelocity: number, rightVelocity: number, quarterMass: number, gravity: number)
+	gravity = gravity > 0 and gravity or 35.04
+	local delta = ((leftCompression - rightCompression) * H.ANTI_ROLL_STIFFNESS
+		+ (leftVelocity - rightVelocity) * H.ANTI_ROLL_DAMP) * quarterMass
+	local cap = quarterMass * gravity * H.ANTI_ROLL_MAX
+	return math.clamp(delta, -cap, cap)
+end
+
+function H.engineBrake(rpm: number, gear: number, throttle: number)
+	local ratio = H.RATIOS[gear] or H.RATIOS[1]
+	local gearFactor = .35 + .65 * ratio / H.RATIOS[1]
+	return H.ENGINE_BRAKE * math.max(0, 1 - throttle) * gearFactor
+		* (.35 + .65 * math.clamp(rpm / H.REDLINE, 0, 1))
+end
+
+function H.surfaceFromName(text: string)
+	text = string.lower(text)
+	if text:find('wet', 1, true) then return 'wet' end
+	if text:find('kerb', 1, true) or text:find('curb', 1, true) then return 'kerb' end
+	if text:find('grass', 1, true) or text:find('leafy', 1, true) then return 'grass' end
+	if text:find('gravel', 1, true) or text:find('sand', 1, true) then return 'gravel' end
+	return 'asphalt'
+end
+
+function H.surface(name: string)
+	return H.SURFACES[name] or H.SURFACES.asphalt
+end
+
+function H.absBrake(demand: number, use: number, enabled: boolean)
+	if not enabled then return demand end
+	local cut = math.clamp((use - H.ABS_THRESHOLD) / (1 - H.ABS_THRESHOLD), 0, 1)
+	return demand * (1 - H.ABS_STRENGTH * cut)
+end
+
+function H.tractionDrive(demand: number, use: number, throttle: number, enabled: boolean)
+	if not enabled then return demand end
+	local cut = math.clamp((use - H.TC_THRESHOLD) / (1 - H.TC_THRESHOLD), 0, 1)
+	return demand * (1 - H.TC_STRENGTH * cut * throttle)
+end
+
 return H

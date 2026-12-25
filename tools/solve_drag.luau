@@ -1,7 +1,17 @@
 -- Solves the drag multiplier each car needs to actually reach its stated top speed.
 local fs = require('@lune/fs')
 local luau = require('@lune/luau')
-local H = luau.load(fs.readFile('src/shared/Handling.luau'), { debugName = 'Handling' })()
+local Tuning = luau.load(fs.readFile('src/shared/Tuning.luau'), { debugName = 'Tuning' })()
+local H = luau.load(fs.readFile('src/shared/Handling.luau'), {
+	debugName = 'Handling',
+	environment = {
+		script = { Parent = { Tuning = Tuning } },
+		require = function(module)
+			assert(module == Tuning)
+			return Tuning
+		end,
+	},
+})()
 
 local CARS = {
 	{ 'Coupe', 245, 1.00, 1.00 },

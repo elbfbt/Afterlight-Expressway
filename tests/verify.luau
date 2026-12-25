@@ -2,8 +2,18 @@ local fs = require('@lune/fs')
 local luau = require('@lune/luau')
 local rbx = require('@lune/roblox')
 local Road=require('../src/shared/Road')
-local H = require('../src/shared/Handling')
 local Pack = require('../src/shared/Packets')
+local function loadHandling()
+    local tuning=luau.load(fs.readFile('src/shared/Tuning.luau'),{debugName='Tuning'})()
+    return luau.load(fs.readFile('src/shared/Handling.luau'),{
+        debugName='Handling',
+        environment={script={Parent={Tuning=tuning}},require=function(module)
+            assert(module==tuning)
+            return tuning
+        end},
+    })()
+end
+local H=loadHandling()
 local function pure(name)
     return luau.load(fs.readFile('src/shared/'..name..'.luau'),{debugName=name,environment={script={Parent={Road='Road'}},require=function(a) assert(a=='Road');return Road end}})()
 end
@@ -70,10 +80,13 @@ local function inspect(root)
         elseif n:match('%.luau$') then assert(#luau.compile(fs.readFile(f))>0,f);count+=1 end
     end
 end
-inspect('src');assert(count==19,count)
+inspect('src');assert(count==22,count)
 local place=rbx.deserializePlace(fs.readFile('afterlight.rbxl'))
-local sh=place:GetService('ReplicatedStorage').Afterlight;assert(sh.Handling and sh.Packets and sh.AudioAssets)
+local sh=place:GetService('ReplicatedStorage').Afterlight;assert(sh.Handling and sh.Packets and sh.AudioAssets and sh.Tuning)
+local client=place:GetService('StarterPlayer').StarterPlayerScripts.Afterlight
+assert(client.InputActions and client.DebugOverlay)
 assert(place:GetService('ServerScriptService').Afterlight.Main:IsA('Script'))
-assert(place:GetService('StarterPlayer').StarterPlayerScripts.Afterlight.Main:IsA('LocalScript'))
+assert(client.Main:IsA('LocalScript'))
 assert(close(place:GetService('Workspace').Gravity,35.04,1e-4))
-print('PASS: all source scripts compile; packaged place deserializes with correct services and gravity')
+assert(place:GetService('Workspace').PlayerScriptsUseInputActionSystem.Name=='Enabled')
+print('PASS: all source scripts compile; packaged place deserializes with correct services, gravity and IAS opt-in')
