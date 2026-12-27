@@ -121,4 +121,55 @@ function H.tractionDrive(demand: number, use: number, throttle: number, enabled:
 	return demand * (1 - H.TC_STRENGTH * cut * throttle)
 end
 
+-- Slip ratio: how fast the contact patch slides against the road surface.
+-- Positive is wheelspin, negative is lockup, zero is rolling without slip.
+-- The rolling-reference term keeps the value bounded near standstill, where a
+-- plain (wheelSpeed - groundSpeed) / groundSpeed blows up.
+function H.slipRatio(wheelSpeed: number, groundSpeed: number)
+	local reference = math.max(math.abs(wheelSpeed), math.abs(groundSpeed), H.SPIN_IDLE)
+	return (wheelSpeed - groundSpeed) / reference
+end
+
+-- Longitudinal force from slip ratio, reusing the same normalized curve as the
+-- combined-slip budget so longitudinal and lateral peaks stay consistent.
+-- Returns force (N) and the normalized slip use for the friction circle.
+function H.longitudinal(load: number, mu: number, ratio: number)
+	local limit = math.max(0, load * mu)
+	if limit == 0 then return 0, 0 end
+	local normalized = math.abs(ratio) / math.max(1e-4, H.SLIP_RATIO_PEAK)
+	local use = normalized
+	local force = limit * H.slipCurve(normalized)
+	if ratio < 0 then force = -force end
+	return force, use
+end
+
+-- Tyre transient: slip ratio builds up over a relaxation length instead of
+-- jumping to its steady-state value. This is what a real carcass does, and it
+-- also removes the stiff-spring ringing that an instantaneous slip produces at
+-- low speed. Speed sets the time constant, so the lag is a distance, not a rate.
+function H.relaxSlip(kappa: number, target: number, speed: number, dt: number)
+	local tau = H.RELAX_LENGTH / math.max(H.RELAX_MIN_SPEED, math.abs(speed))
+	return kappa + (target - kappa) * (1 - math.exp(-dt / math.max(1e-4, tau)))
+end
+
+-- One wheel's angular integration. Drive torque spins it up, tyre reaction and
+-- brake torque spin it down. Brake torque is applied last and is not allowed to
+-- reverse the wheel: it clamps at zero instead, which is the lockup boundary.
+function H.wheelStep(omega: number, driveTorque: number, brakeTorque: number,
+	tireForce: number, radius: number, inertia: number, dt: number)
+	local alpha = (driveTorque - tireForce * radius) / math.max(.01, inertia)
+	local next = omega + alpha * dt
+	if brakeTorque > 0 then
+		local dir = if next >= 0 then 1 else -1
+		local drop = brakeTorque / math.max(.01, inertia) * dt
+		-- A reversing wheel is dragged toward zero, never past it.
+		if dir > 0 then
+			next = math.max(0, next - drop)
+		else
+			next = math.min(0, next + drop)
+		end
+	end
+	return next
+end
+
 return H
