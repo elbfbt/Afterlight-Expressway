@@ -240,6 +240,7 @@ local function step(d, dt, gas, brake, steer)
 	local contacts = senseWheels(d, cf, up, mass, gravity, power, weights, dt)
 	applyWeightAndAntiRoll(d, mass, gravity)
 	local frictionUse = 0
+	local slipMax = 0
 	for i, state in ipairs(d.wheelState) do
 		if state.contact then
 			local surface = H.surface(state.surfaceName)
@@ -285,6 +286,7 @@ local function step(d, dt, gas, brake, steer)
 			state.slip, state.slipAngle, state.use = use, slip, use
 			state.kappa, state.omega = kappa, omega
 			frictionUse = math.max(frictionUse, use)
+			slipMax = math.max(slipMax, math.abs(kappa))
 			local worldForce = state.normal * load + state.long * fl + state.side * ft
 			core:ApplyImpulseAtPosition(worldForce * dt, state.position)
 		end
@@ -324,6 +326,7 @@ local function step(d, dt, gas, brake, steer)
 	end
 	d.contacts = contacts
 	d.frictionUse = frictionUse
+	d.slip = slipMax
 	d.skid = smooth(d.skid, math.clamp((frictionUse - .84) * .85, 0, 1), 9, dt)
 	local rollOmega = ((d.wheelOmega[1] or 0) + (d.wheelOmega[2] or 0)) * .5
 	d.spin = (d.spin - rollOmega * dt) % (math.pi * 2)

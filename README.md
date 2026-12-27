@@ -39,7 +39,7 @@ done
 lune run tools/check_world.luau
 ```
 
-The fifteen tests are `ao`, `assets`, `audio-ids`, `camera`, `docs`, `dynamics`, `garage`, `input`, `phase2`, `preset`, `startup`, `tire`, `touch`, `verify`, and `world-preview`.
+The sixteen tests are `ao`, `assets`, `audio-ids`, `camera`, `docs`, `dynamics`, `feel`, `garage`, `input`, `phase2`, `preset`, `startup`, `tire`, `touch`, `verify`, and `world-preview`.
 
 ## Source and assets
 

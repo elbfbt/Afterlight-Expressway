@@ -80,7 +80,7 @@ local function inspect(root)
         elseif n:match('%.luau$') then assert(#luau.compile(fs.readFile(f))>0,f);count+=1 end
     end
 end
-inspect('src');assert(count==22,count)
+inspect('src');assert(count==24,count)
 local place=rbx.deserializePlace(fs.readFile('afterlight.rbxl'))
 local sh=place:GetService('ReplicatedStorage').Afterlight;assert(sh.Handling and sh.Packets and sh.AudioAssets and sh.Tuning)
 local client=place:GetService('StarterPlayer').StarterPlayerScripts.Afterlight
