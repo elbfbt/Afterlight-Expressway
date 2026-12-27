@@ -62,6 +62,20 @@ T.YAW_DEADZONE = .16
 T.YAW_STEER_GAIN = 1.1
 T.YAW_DAMP = 14
 
+-- Per-wheel rotational state. Each wheel carries its own angular velocity, so
+-- longitudinal force comes from slip ratio (wheel speed vs ground speed) rather
+-- than from a throttle demand. This is what makes wheelspin, lockup and a real
+-- wheel-speed signal possible; the tyre curve itself is unchanged.
+T.WHEEL_INERTIA = 2.4
+T.SLIP_RATIO_PEAK = .14
+-- Braking cannot spin a wheel backwards: torque stops at zero and holds there.
+T.SPIN_IDLE = 6
+-- Tyre relaxation length (studs). A real carcass builds slip over distance
+-- rather than instantaneously; without this the wheel/tyre pair is an undamped
+-- stiff spring and rings at the sample rate instead of settling.
+T.RELAX_LENGTH = .55
+T.RELAX_MIN_SPEED = 3
+
 -- Drivetrain choices. AWD preserves the old axle totals (.43 front/.50 rear)
 -- and old total drive weight (.93), while removing the old left/right imbalance.
 T.DRIVETRAIN = 'AWD'

@@ -4,6 +4,8 @@ local S=Rep:WaitForChild('Afterlight');local Road=require(S.Road);local Frames=r
 local Hud=require(script.Parent:WaitForChild('Hud'));local Drive=require(script.Parent:WaitForChild('Drive'))
 local Audio=require(script.Parent:WaitForChild('Audio'));local Look=require(script.Parent:WaitForChild('Look'))
 local Camera=require(script.Parent:WaitForChild('Camera'))
+local CameraFeel=require(S.CameraFeel)
+local Headlights=require(script.Parent:WaitForChild('Headlights'))
 local DebugOverlay=require(script.Parent:WaitForChild('DebugOverlay'))
 local net=S:WaitForChild('Network');local command=net:WaitForChild('Command');local notice=net:WaitForChild('Notice');local feed=net:WaitForChild('Traffic')
 local player=Players.LocalPlayer
@@ -224,6 +226,9 @@ end
 local audio=nil
 local camPos,lastLook,currentComfort=nil,nil,0
 local camOrbit=Camera.new()
+-- Volumetric-looking beams: a Beam for the cone, a SpotLight for real illumination.
+local headlights=nil
+pcall(function() headlights=Headlights.new(playerVisual and playerVisual.PrimaryPart or body) end)
 local lastMode=nil
 local playerSerial=-1
 local ai={}
@@ -442,13 +447,25 @@ local function viewFrame(rawDt)
         if h.motion and shake>0 then
             offset=cf.RightVector*(math.sin(os.clock()*61)*.20*shake)+worldUp*(math.sin(os.clock()*47)*.13*shake)
         end
+        -- Speed and kerb impact shake: what actually sells velocity is the frame
+        -- moving slightly at 200 studs/s, not the FOV alone.
+        if h.motion then
+            local vibe=CameraFeel.shake(os.clock(),math.abs(d.v),d.bump)
+            offset=offset+cf.RightVector*vibe.X+worldUp*vibe.Y
+        end
         local base=CFrame.lookAt(camPos+offset,lastLook,upVector)
         if h.tumble>0 then
             base=base*CFrame.Angles(math.sin(os.clock()*37)*.07*h.tumble,0,math.sin(os.clock()*29)*.11*h.tumble)
         end
         cam.CFrame=base
         cam.Focus=CFrame.new(lastLook)
-        cam.FieldOfView=smooth(cam.FieldOfView,(if hood then 60 else 50)+ratio*7,6,dt)
+        if headlights then
+            pcall(function()
+                Headlights.apply(headlights,Headlights.config(math.abs(d.v),if h.night then 1 else .35))
+            end)
+        end
+        cam.FieldOfView=smooth(cam.FieldOfView,
+            CameraFeel.fieldOfView(if hood then 60 else 50,CameraFeel.ratio(math.abs(d.v),228),if hood then 9 else 13),6,dt)
     end
     updateTraffic(dt,workspace:GetServerTimeNow())
     if debugOverlay then debugOverlay:update(d) end

@@ -6,7 +6,7 @@ local presets={
     dusk={ClockTime=18.35,Brightness=2.6,Ambient=C(96,104,126),OutdoorAmbient=C(122,132,158),ExposureCompensation=.18,
         FogColor=C(168,158,176),FogStart=900,FogEnd=3600,
         atmosphere={Density=.30,Offset=.15,Color=C(212,198,206),Decay=C(122,104,138),Glare=.18,Haze=1.5},
-        bloom={Intensity=.85,Size=32,Threshold=1.05},
+        bloom={Intensity=.85,Size=32,Threshold=1.14},
         grade={Brightness=.02,Contrast=.14,Saturation=.16,TintColor=C(255,244,238)},
         rays={Intensity=.32,Spread=.72},
         sky={StarCount=0},
@@ -15,12 +15,12 @@ local presets={
     night={ClockTime=0.4,Brightness=1.15,Ambient=C(58,52,66),OutdoorAmbient=C(70,58,74),ExposureCompensation=.05,
         FogColor=C(96,58,74),FogStart=420,FogEnd=1900,
         atmosphere={Density=.44,Offset=.28,Color=C(168,132,150),Decay=C(74,34,58),Glare=.34,Haze=2.4},
-        bloom={Intensity=1.5,Size=38,Threshold=.92},
+        bloom={Intensity=1.5,Size=38,Threshold=1.02},
         grade={Brightness=-.02,Contrast=.22,Saturation=.26,TintColor=C(255,196,208)},
         rays={Intensity=.10,Spread=.62},
         sky={StarCount=0},
         haze={Strength=.22,Amplitude=1.1,Frequency=2.8},
-        shadowSoftness=.55,envDiffuse=.62,envSpecular=.85},
+        shadowSoftness=.55,envDiffuse=.68,envSpecular=1.00},
 }
 -- Every name below is a real, settable property of that class in this place's own
 -- serialized Lighting (ShadowSoftness, EnvironmentDiffuseScale and EnvironmentSpecularScale

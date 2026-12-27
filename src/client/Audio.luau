@@ -75,7 +75,11 @@ function Audio.update(a,d,hood)
     set(a.low,(1-mix)*load*(if hood then .51 else .62),.52+rev*1.05)
     set(a.high,mix*load*(if hood then .43 else .54),.62+rev*1.15)
     set(a.wind,math.clamp((speed-18)/190,0,.9)*(if hood then .41 else .53),.66+speed/162)
-    set(a.tyre,d.skid*.66,.84+math.min(speed/350,.52))
+    -- Tyre scrub is driven by the worst per-wheel slip ratio the physics produced,
+    -- so the squeal starts when a wheel actually breaks traction.
+    local slip=math.clamp(d.slip or 0,0,1)
+    local scrub=math.clamp(slip*1.6,0,1)
+    set(a.tyre,scrub*(.35+.65*math.clamp(speed/210,0,1))*.82,.80+math.min(speed/330,.42)+slip*.18)
 end
 function Audio.one(s,volume,pitch)
     if s then s.Volume=volume;s.PlaybackSpeed=pitch;s:Play() end

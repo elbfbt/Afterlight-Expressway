@@ -24,6 +24,8 @@ local function resetMotion(d)
 	d.contacts, d.frictionUse, d.downforce = 0, 0, 0
 	for i = 1, 4 do
 		d.wheels[i] = -.46
+		d.wheelOmega[i] = 0
+		d.wheelSlip[i] = 0
 		d.wheelState[i] = {
 			contact = false, load = 0, slip = 0, slipAngle = 0,
 			compression = 0, compressionVelocity = 0, surface = 'air',
@@ -42,7 +44,7 @@ function Drive.new(core, surface)
 		gas = 0, brake = 0, steer = 0, gear = 1, rpm = H.IDLE, shift = 0,
 		skid = 0, v = 0, spin = 0, wheels = {-.46, -.46, -.46, -.46},
 		actual = 0, bump = 0, prof = {top = 245, accel = 1, grip = 1, drag = 1},
-		wheelState = {}, accumulator = 0,
+		wheelState = {}, wheelOmega = {}, wheelSlip = {}, accumulator = 0,
 		assists = {}, drivetrain = T.DRIVETRAIN, transmission = T.TRANSMISSION,
 		surfaceOverride = T.SURFACE_OVERRIDE,
 	}
@@ -238,6 +240,7 @@ local function step(d, dt, gas, brake, steer)
 	local contacts = senseWheels(d, cf, up, mass, gravity, power, weights, dt)
 	applyWeightAndAntiRoll(d, mass, gravity)
 	local frictionUse = 0
+	local slipMax = 0
 	for i, state in ipairs(d.wheelState) do
 		if state.contact then
 			local surface = H.surface(state.surfaceName)
@@ -246,12 +249,14 @@ local function step(d, dt, gas, brake, steer)
 			local slip = math.atan2(sv, math.max(math.abs(lv), 8))
 			local mu = H.FRICTION * d.prof.grip * surface.grip
 			local limit = math.max(0, load * mu)
-			local drive = power * mass * weights[i]
+			-- Drive and brake now act on the wheel, not on the chassis. Each wheel
+			-- carries angular velocity, so longitudinal force comes from slip ratio.
+			local driveForce = power * mass * weights[i]
 			if d.gas < .25 and math.abs(lv) > 1 then
-				drive -= math.sign(lv) * H.engineBrake(d.rpm, d.gear, d.gas) * H.BRAKE * mass * weights[i]
+				driveForce -= math.sign(lv) * H.engineBrake(d.rpm, d.gear, d.gas) * H.BRAKE * mass * weights[i]
 			end
-			if d.assists.tc and limit > 0 and drive > 0 then
-				drive = H.tractionDrive(drive, math.abs(drive) / limit, d.gas, true)
+			if d.assists.tc and limit > 0 and driveForce > 0 then
+				driveForce = H.tractionDrive(driveForce, math.abs(driveForce) / limit, d.gas, true)
 			end
 			local brakeDemand = commandedBrake * H.BRAKE * mass
 				* (if i <= 2 then T.BRAKE_FRONT else T.BRAKE_REAR)
@@ -262,14 +267,26 @@ local function step(d, dt, gas, brake, steer)
 			if d.assists.abs and math.abs(lv) > 9 then
 				brakeForce = math.min(brakeForce, load * T.ABS_CAP)
 			end
-			local fwd = drive - math.sign(lv) * brakeForce
-			if math.abs(lv) < 2 and commandedBrake > .18 then fwd -= lv * mass * T.LOW_SPEED_BRAKE end
-			fwd -= math.clamp(lv * 2, -mass * T.ROLLING_RESISTANCE, mass * T.ROLLING_RESISTANCE)
+			-- Rolling resistance and low-speed stiction oppose rotation, so they join
+			-- the brake torque rather than being applied straight to the chassis.
+			local resist = math.clamp(lv * 2, -mass * T.ROLLING_RESISTANCE, mass * T.ROLLING_RESISTANCE)
 				* (1 - d.gas) * surface.roll
+			local stiction = if math.abs(lv) < 2 and commandedBrake > .18
+				then math.abs(lv) * mass * T.LOW_SPEED_BRAKE else 0
+			local radius = H.WHEEL_RADIUS
+			local omega = d.wheelOmega[i]
+			local kappa = H.relaxSlip(d.wheelSlip[i], H.slipRatio(omega * radius, lv), lv, dt)
+			d.wheelSlip[i] = kappa
+			local fwd = H.longitudinal(load, mu, kappa)
 			local lateral = -load * T.LATERAL_GRIP * slip
 			local fl, ft, use = H.grip(fwd, lateral, load, mu)
+			omega = H.wheelStep(omega, driveForce * radius, (brakeForce + resist + stiction) * radius,
+				fl, radius, T.WHEEL_INERTIA, dt)
+			d.wheelOmega[i] = omega
 			state.slip, state.slipAngle, state.use = use, slip, use
+			state.kappa, state.omega = kappa, omega
 			frictionUse = math.max(frictionUse, use)
+			slipMax = math.max(slipMax, math.abs(kappa))
 			local worldForce = state.normal * load + state.long * fl + state.side * ft
 			core:ApplyImpulseAtPosition(worldForce * dt, state.position)
 		end
@@ -309,8 +326,10 @@ local function step(d, dt, gas, brake, steer)
 	end
 	d.contacts = contacts
 	d.frictionUse = frictionUse
+	d.slip = slipMax
 	d.skid = smooth(d.skid, math.clamp((frictionUse - .84) * .85, 0, 1), 9, dt)
-	d.spin = (d.spin - v / H.WHEEL_RADIUS * dt) % (math.pi * 2)
+	local rollOmega = ((d.wheelOmega[1] or 0) + (d.wheelOmega[2] or 0)) * .5
+	d.spin = (d.spin - rollOmega * dt) % (math.pi * 2)
 end
 
 function Drive.update(d, dt, gas, brake, steer)
